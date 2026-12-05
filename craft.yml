@@ -1,0 +1,78 @@
+#php-version: 8.6
+#extensions: "amqp,apcu,ast,bcmath,brotli,bz2,calendar,clickhouse,ctype,curl,dba,decimal,deepclone,dio,dom,ds,ev,event,excimer,exif,fastchart,fastjson,ffi,fileinfo,filter,ftp,gd,gearman,gettext,gmp,gmssl,grpc,http,iconv,igbinary,imagick,inotify,intl,ldap,libxml,lz4,maxminddb,mbregex,mbstring,memcache,memcached,mongodb,msgpack,mysqli,mysqlnd,odbc,opcache,openssl,opentelemetry,parallel,password-argon2,pcntl,pdo,pdo_mysql,pdo_odbc,pdo_pgsql,pdo_sqlite,pdo_sqlsrv,pgsql,phar,posix,raphf,rar,rdkafka,readline,redis,session,shmop,simdjson,simplexml,snappy,snmp,soap,sockets,sodium,spx,sqlite3,sqlsrv,ssh2,swow,sysvmsg,sysvsem,sysvshm,tidy,tokenizer,trader,uuid,uv,xhprof,xlswriter,xml,xmlreader,xmlwriter,xsl,xz,yac,yaml,zip,zlib,zstd"
+#sapi:
+#    - cli
+#    - fpm
+#    - micro
+#    - embed
+#    - frankenphp
+#    - cgi
+#download-options:
+#    parallel: 50
+#    retry: 5
+#    ignore-cache: php-src
+#    prefer-binary: true
+#build-options:
+#    enable-zts: true
+
+
+# Static PHP (cli, fpm) + FrankenPHP build definition, consumed by static-php-cli v3 (`spc craft`).
+# Reference: https://static-php.dev/en/develop/craft-yml
+#
+# build.sh renders this file per PHP version: it rewrites `php-version` and drops
+# the block between the "php86-only" markers for versions other than 8.6.
+
+php-version: "8.6"
+
+# Statically linked PHP extensions.
+# TODO: add protobuf back once a release ships https://github.com/protocolbuffers/protobuf/pull/31752
+extensions: "amqp,apcu,ast,bcmath,brotli,bz2,calendar,ctype,curl,dba,deepclone,dom,exif,fileinfo,filter,ftp,gd,gmp,gettext,iconv,igbinary,imagick,intl,ldap,lz4,mbregex,mbstring,memcached,mysqli,mysqlnd,opcache,openssl,password-argon2,parallel,pcntl,pdo,pdo_mysql,pdo_pgsql,pdo_sqlite,pgsql,phar,posix,readline,redis,session,shmop,simplexml,soap,sockets,sodium,sqlite3,ssh2,sysvmsg,sysvsem,sysvshm,tidy,tokenizer,xlswriter,xml,xmlreader,xmlwriter,xsl,xz,zip,zlib,yaml,zstd"
+
+# Extra libraries that are not pulled in by an extension.
+# brotli is required by github.com/dunglas/caddy-cbrotli, watcher by the file watcher.
+packages: "brotli,watcher,libavif,nghttp2,nghttp3,ngtcp2"
+
+# Built as .so files next to the binary and loaded (switched off) by the bin/php wrapper.
+# Loading shared extensions needs a dynamically linked glibc build (LIBC=gnu, the default);
+# build.sh drops this line for fully static musl builds.
+shared-extensions: "xdebug,pcov"
+sapi: "cli,fpm,frankenphp"
+
+clean-build: false
+
+build-options:
+  # FrankenPHP and the parallel extension both need a thread-safe build
+  enable-zts: true
+  # No hardcoded php.ini location: point PHPRC / PHP_INI_SCAN_DIR at your own ini files
+  no-strip: false
+  with-upx-pack: false
+  with-frankenphp-app: ""
+  with-suggests: true
+
+download-options:
+  parallel: 10
+  retry: 5
+  custom-git:
+    # static-php-cli builds libaom from main, which does not always compile
+    - "libaom:v3.15.3:https://aomedia.googlesource.com/aom"
+    # lz4 crashes in static ZTS builds without this fix
+    - "ext-lz4:fix/static-zts-tsrm-cache:https://github.com/dunglas/php-ext-lz4.git"
+    # php86-only:begin -- these extensions don't build with PHP 8.6 yet, use branches that fix them
+    - "ext-amqp:issue-php86a2:https://github.com/remicollet/php-amqp.git"
+    - "ext-apcu:master:https://github.com/krakjoe/apcu.git"
+    - "ext-igbinary:master:https://github.com/igbinary/igbinary.git"
+    - "ext-imagick:master:https://github.com/Imagick/imagick.git"
+    - "ext-memcached:master:https://github.com/php-memcached-dev/php-memcached.git"
+    - "ext-msgpack:master:https://github.com/msgpack/msgpack-php.git"
+    - "ext-redis:develop:https://github.com/phpredis/phpredis.git"
+    - "ext-xlswriter:master:https://github.com/viest/php-ext-xlswriter.git"
+    # php86-only:end
+
+extra-env:
+  SPC_CMD_VAR_FRANKENPHP_XCADDY_MODULES: "--with github.com/dunglas/caddy-cbrotli --with github.com/dunglas/mercure/caddy --with github.com/dunglas/vulcain/caddy"
+  # Where the bundled OpenSSL looks for CA certificates (cert.pem / certs/)
+  OPENSSLDIR: "/etc/ssl"
+
+craft-options:
+  doctor: true
+  download: true

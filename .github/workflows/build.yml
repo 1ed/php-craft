@@ -1,0 +1,167 @@
+name: Build
+
+on:
+  # Build and smoke test (no release) when the build definition changes
+  push:
+    branches: [main]
+    paths: [craft.yml, build.sh, smoke-test.sh, stubs/**, .github/workflows/build.yml]
+  pull_request:
+    paths: [craft.yml, build.sh, smoke-test.sh, stubs/**, .github/workflows/build.yml]
+  # Daily: build and release new PHP patch versions as php.net publishes them
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: PHP branches or exact versions (e.g. 8.7.0alpha1) to build, space separated
+        default: "8.5 8.6"
+      publish:
+        description: Publish new versions as GitHub releases
+        type: boolean
+        default: true
+      rebuild:
+        description: Build even if a release for the version already exists (it is never replaced)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DEFAULT_BRANCHES: "8.5 8.6"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCHES: ${{ inputs.branches || env.DEFAULT_BRANCHES }}
+          # Push and pull request runs always build, to test the change
+          ALWAYS: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || inputs.rebuild }}
+        run: |
+          set -euo pipefail
+          entries=()
+          for branch in ${BRANCHES}; do
+            case "${branch}" in
+              # php.net does not list pre-releases; spc builds them from the php-src git tag
+              *alpha* | *beta* | *RC*) version="${branch}" ;;
+              *) version="$(curl -fsSL --retry 3 "https://www.php.net/releases/?json&version=${branch}" | jq -r '.version // empty')" ;;
+            esac
+            if [ -z "${version}" ]; then
+              echo "::warning::php.net has no release for ${branch}, skipping"
+              continue
+            fi
+            if [ "${ALWAYS}" != "true" ] && gh release view "v${version}" >/dev/null 2>&1; then
+              echo "${version}: already released"
+              continue
+            fi
+            echo "${version}: will build"
+            entries+=("$(jq -nc --arg branch "${branch}" --arg version "${version}" '{branch: $branch, version: $version}')")
+          done
+          matrix="$(printf '%s\n' "${entries[@]}" | jq -sc 'map(select(. != null))')"
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    needs: plan
+    if: ${{ needs.plan.outputs.matrix != '[]' }}
+    name: PHP ${{ matrix.version }} (linux-x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write     # create the release
+      id-token: write     # sign the build provenance attestation
+      attestations: write # store the build provenance attestation
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      SPC_LOGS_DIR: ${{ github.workspace }}/dist/log
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Build and smoke test
+        id: build
+        env:
+          PHP_VERSION: ${{ matrix.version }}
+        run: |
+          ./build.sh
+          built="$(sed -n 's/^version=//p' "${GITHUB_OUTPUT}" | tail -n1)"
+          [ "${built}" = "${PHP_VERSION}" ] || { echo "::error::planned PHP ${PHP_VERSION}, built ${built}"; exit 1; }
+
+      - name: Upload build logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-php-${{ matrix.version }}
+          path: dist/log
+
+      - name: Checksums
+        working-directory: out
+        run: sha256sum ./*.tar.gz | sed 's# \./# #' > SHA256SUMS && cat SHA256SUMS
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: php-${{ steps.build.outputs.version }}-linux-x86_64
+          path: out/*
+          retention-days: 14
+
+      - name: Attest build provenance
+        if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: out/*.tar.gz
+
+      - name: Publish release
+        if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish)) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          # Releases are immutable: never replace the assets of a published version
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "::notice::${tag} is already released, leaving it as it is"
+            exit 0
+          fi
+          prerelease=()
+          case "${VERSION}" in *alpha* | *beta* | *RC* | *-dev) prerelease=(--prerelease) ;; esac
+          {
+            echo "PHP ${VERSION} for linux-x86_64: \`php\` (CLI), \`php-fpm\` and \`frankenphp\`, thread-safe,"
+            echo "static libraries linked against glibc 2.17+, with Xdebug and PCOV as shared extensions (off by default)."
+            echo
+            echo '```'
+            tar -xzOf "out/php-${VERSION}-linux-x86_64.tar.gz" share/build-info.txt
+            echo '```'
+            echo
+            echo "<details><summary>Extensions</summary>"
+            echo
+            echo '```'
+            tar -xzf "out/php-${VERSION}-linux-x86_64.tar.gz" -C "${RUNNER_TEMP}" libexec/php
+            "${RUNNER_TEMP}/libexec/php" -m
+            echo '```'
+            echo "</details>"
+          } > "${RUNNER_TEMP}/notes.md"
+          gh release create "${tag}" out/*.tar.gz out/SHA256SUMS \
+            --title "PHP ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md" "${prerelease[@]}"

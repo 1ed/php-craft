@@ -1,0 +1,24 @@
+#!/bin/sh
+# php-craft CLI wrapper: runs libexec/php with the ini files in etc/php/conf.d
+# prepended to PHP_INI_SCAN_DIR, so a scan dir you set yourself is still read.
+set -e
+
+# Resolve symlinks (mise shims, ~/bin links, ...) to find the install prefix
+self=$0
+while [ -L "$self" ]; do
+	link=$(readlink "$self")
+	case $link in
+	/*) self=$link ;;
+	*) self=$(dirname "$self")/$link ;;
+	esac
+done
+prefix=$(cd "$(dirname "$self")/.." && pwd -P)
+
+# Used by the bundled ini files, and inherited by PHP processes spawned via PHP_BINARY
+export PHP_CRAFT_PREFIX="$prefix"
+case ":${PHP_INI_SCAN_DIR:-}:" in
+*":$prefix/etc/php/conf.d:"*) ;;
+*) export PHP_INI_SCAN_DIR="$prefix/etc/php/conf.d${PHP_INI_SCAN_DIR:+:$PHP_INI_SCAN_DIR}" ;;
+esac
+
+exec "$prefix/libexec/php" "$@"

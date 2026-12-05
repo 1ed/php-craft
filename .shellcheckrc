@@ -1,0 +1,2 @@
+# PHP snippets are passed to php -r in single quotes on purpose
+disable=SC2016
