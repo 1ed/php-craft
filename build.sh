@@ -75,22 +75,39 @@ fi
 craft="${WORK_DIR}/craft.yml"
 awk -v ver="${PHP_VERSION}" -v libc="${LIBC}" '
 	/^php-version:/ && ver != "" { print "php-version: \"" ver "\""; next }
-	/^shared-extensions:/ && libc == "musl" { next }
+	# musl: drop shared-extensions, whether inline or a block list
+	/^shared-extensions:/ && libc == "musl" { dropping = 1; next }
+	dropping && /^ *- / { next }
+	{ dropping = 0 }
 	/php86-only:begin/ { skip = (ver != "" && ver !~ /^8\.6/); if (skip) next }
 	/php86-only:end/   { if (skip) { skip = 0; next } }
 	skip { next }
 	{ print }
 ' "${ROOT_DIR}/craft.yml" >"${craft}"
 yaml_value() { sed -n "s/^$1: *\"\{0,1\}\([^\"]*\)\"\{0,1\} *\$/\1/p" "${craft}"; }
+# A top-level key as a comma-separated string, written either inline ("a,b") or as a block list (- a)
+yaml_list() {
+	awk -v key="$1" '
+		index($0, key ":") == 1 {
+			v = substr($0, length(key) + 2); gsub(/"|^ +| +$/, "", v)
+			if (v != "") { print v; found = 1; exit }
+			inlist = 1; next
+		}
+		inlist && /^ *- / { x = $0; sub(/^ *- */, "", x); sub(/ *#.*/, "", x); gsub(/"/, "", x); out = out (out != "" ? "," : "") x; next }
+		inlist && /^ *(#.*)?$/ { next }
+		inlist { exit }
+		END { if (!found && out != "") print out }
+	' "${craft}"
+}
 PHP_VERSION="$(yaml_value php-version)"
-shared_exts="$(yaml_value shared-extensions)"
+shared_exts="$(yaml_list shared-extensions)"
 echo "Building PHP ${PHP_VERSION} for ${SPC_TARGET}"
 
 # --- build -----------------------------------------------------------------
 cd "${WORK_DIR}"
 group "Build environment"
 "${spc}" doctor --auto-fix
-if grep -Eq '^sapi:.*frankenphp' "${craft}"; then
+if [[ ",$(yaml_list sapi)," == *,frankenphp,* ]]; then
 	"${spc}" install-pkg go-xcaddy
 fi
 endgroup

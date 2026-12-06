@@ -19,6 +19,20 @@ fail() {
 }
 ok() { echo "ok - $*"; }
 yaml_value() { sed -n "s/^$1: *\"\{0,1\}\([^\"]*\)\"\{0,1\} *\$/\1/p" "${craft}"; }
+# A top-level key as a comma-separated string, written either inline ("a,b") or as a block list (- a)
+yaml_list() {
+	awk -v key="$1" '
+		index($0, key ":") == 1 {
+			v = substr($0, length(key) + 2); gsub(/"|^ +| +$/, "", v)
+			if (v != "") { print v; found = 1; exit }
+			inlist = 1; next
+		}
+		inlist && /^ *- / { x = $0; sub(/^ *- */, "", x); sub(/ *#.*/, "", x); gsub(/"/, "", x); out = out (out != "" ? "," : "") x; next }
+		inlist && /^ *(#.*)?$/ { next }
+		inlist { exit }
+		END { if (!found && out != "") print out }
+	' "${craft}"
+}
 
 # Keep the user's environment from leaking into the checks
 unset PHP_INI_SCAN_DIR PHPRC XDEBUG_MODE XDEBUG_CONFIG
@@ -44,11 +58,11 @@ missing="$("${php}" -r '
 		if (!$loaded) $missing[] = $ext;
 	}
 	echo implode(",", $missing);
-' "$(yaml_value extensions)")"
+' "$(yaml_list extensions)")"
 [ -z "${missing}" ] || fail "extensions missing: ${missing}"
 ok "all craft.yml extensions are loaded"
 
-shared="$(yaml_value shared-extensions)"
+shared="$(yaml_list shared-extensions)"
 if [[ ",${shared}," == *,xdebug,* ]]; then
 	[ -n "$("${php}" -r 'echo phpversion("xdebug");')" ] || fail "xdebug is not loaded"
 	[ -z "$("${php}" -r 'echo implode(",", xdebug_info("mode"));')" ] || fail "xdebug should be off by default"
