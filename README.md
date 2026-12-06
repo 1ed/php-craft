@@ -87,7 +87,9 @@ The [Build workflow](.github/workflows/build.yml) runs daily on GitHub-hosted ru
 3. packages the tarball and runs [`smoke-test.sh`](smoke-test.sh) on it: startup warnings, every extension in `craft.yml`, Xdebug/PCOV, PDO SQLite, intl, HTTPS with the system CA store (and rejecting an untrusted one), php-fpm, FrankenPHP and the glibc baseline
 4. attests build provenance and publishes a GitHub release with the tarball and `SHA256SUMS`
 
-Published releases are never replaced.
+The release of the highest stable version is marked as Latest, which is what `php@latest` resolves to in mise. A new patch of an older branch (say 8.5.14 after 8.6.0) doesn't take the flag.
+
+Published releases are not rebuilt automatically.
 
 To build and publish by hand:
 
@@ -97,6 +99,18 @@ gh workflow run build.yml -f branches=8.7.0alpha1   # pre-releases by exact vers
 ```
 
 Pushes and pull requests that touch the build files only build and smoke test, without releasing.
+
+### Rebuilding a released version
+
+To ship a fix for a version that is already released, such as a new extension or a patched library, rebuild it and replace the files of its release:
+
+```sh
+gh workflow run build.yml -f branches=8.5 -f existing=replace
+```
+
+The tag stays the same (`v8.5.13`). The tarball, `SHA256SUMS` and attestation are replaced, and the release notes record the rebuild. mise caches installs by version, so existing installs need `mise install --force php@8.5.13`, and projects with a `mise.lock` need `mise lock` to update the checksum. Until then, `mise install --locked` fails on the checksum mismatch.
+
+`-f existing=build` rebuilds and smoke tests without touching the release.
 
 ### Building locally
 

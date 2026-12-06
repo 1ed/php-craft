@@ -19,10 +19,11 @@ on:
         description: Publish new versions as GitHub releases
         type: boolean
         default: true
-      rebuild:
-        description: Build even if a release for the version already exists (it is never replaced)
-        type: boolean
-        default: false
+      existing:
+        description: "When a version is already released: skip it, build it without publishing, or rebuild and replace the release's files"
+        type: choice
+        options: [skip, build, replace]
+        default: skip
 
 permissions: {}
 
@@ -47,7 +48,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           BRANCHES: ${{ inputs.branches || env.DEFAULT_BRANCHES }}
           # Push and pull request runs always build, to test the change
-          ALWAYS: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || inputs.rebuild }}
+          ALWAYS: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || (inputs.existing != '' && inputs.existing != 'skip') }}
         run: |
           set -euo pipefail
           entries=()
@@ -139,16 +140,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ steps.build.outputs.version }}
+          EXISTING: ${{ inputs.existing || 'skip' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           tag="v${VERSION}"
-          # Releases are immutable: never replace the assets of a published version
+          exists=false
           if gh release view "${tag}" >/dev/null 2>&1; then
-            echo "::notice::${tag} is already released, leaving it as it is"
-            exit 0
+            exists=true
+            if [ "${EXISTING}" != "replace" ]; then
+              echo "::notice::${tag} is already released, leaving it as it is (run with existing=replace to replace it)"
+              exit 0
+            fi
           fi
-          prerelease=()
-          case "${VERSION}" in *alpha* | *beta* | *RC* | *-dev) prerelease=(--prerelease) ;; esac
           {
             echo "PHP ${VERSION} for linux-x86_64: \`php\` (CLI), \`php-fpm\` and \`frankenphp\`, thread-safe,"
             echo "static libraries linked against glibc 2.17+, with Xdebug and PCOV as shared extensions (off by default)."
@@ -164,6 +168,31 @@ jobs:
             "${RUNNER_TEMP}/libexec/php" -m
             echo '```'
             echo "</details>"
+            if [ "${exists}" = true ]; then
+              echo
+              echo "Rebuilt on $(date -u +%Y-%m-%d) by ${RUN_URL}; reinstall with \`mise install --force\` and refresh \`mise.lock\` (\`mise lock\`) to pick it up."
+            fi
           } > "${RUNNER_TEMP}/notes.md"
+
+          if [ "${exists}" = true ]; then
+            # Same tag, new files: the Latest flag and prerelease state stay as they are
+            gh release upload "${tag}" out/*.tar.gz out/SHA256SUMS --clobber
+            gh release edit "${tag}" --notes-file "${RUNNER_TEMP}/notes.md"
+            exit 0
+          fi
+
+          # mise resolves `latest` to the release GitHub marks as Latest, so only the
+          # highest stable version may take the flag (not a newer patch of an older branch)
+          flags=(--latest=false)
+          case "${VERSION}" in
+            *alpha* | *beta* | *RC* | *-dev) flags=(--prerelease --latest=false) ;;
+            *)
+              highest="$({
+                gh release list --limit 500 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease | not) | .tagName'
+                echo "${tag}"
+              } | sort -V | tail -n1)"
+              [ "${highest}" = "${tag}" ] && flags=(--latest)
+              ;;
+          esac
           gh release create "${tag}" out/*.tar.gz out/SHA256SUMS \
-            --title "PHP ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md" "${prerelease[@]}"
+            --title "PHP ${VERSION}" --notes-file "${RUNNER_TEMP}/notes.md" "${flags[@]}"
