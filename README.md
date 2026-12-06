@@ -37,6 +37,21 @@ If you don't want to alias `php`, use the backend directly: `mise use github:1ed
 
 mise verifies the GitHub build attestation of each download automatically.
 
+### Composer
+
+Composer isn't bundled. Install it as a separate mise tool from its GitHub releases:
+
+```toml
+[tool_alias]
+composer = "github:composer/composer"
+
+[tools]
+php = "8.5"
+composer = { version = "latest", bin = "composer" }
+```
+
+Composer releases a single `composer.phar`, and `bin = "composer"` installs it as `composer`. Without that option, only a `composer.phar` command is installed. The phar starts with `#!/usr/bin/env php`, so it runs on whichever PHP version mise has active.
+
 ## Configuration
 
 The binaries have no compiled-in `php.ini` path. To add your own settings, use the standard environment variables, for example in `mise.toml`:
