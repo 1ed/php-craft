@@ -66,6 +66,8 @@ download-options:
     - "ext-msgpack:master:https://github.com/msgpack/msgpack-php.git"
     - "ext-redis:develop:https://github.com/phpredis/phpredis.git"
     - "ext-xlswriter:master:https://github.com/viest/php-ext-xlswriter.git"
+    # Xdebug 3.5 refuses PHP 8.6; 3.6 is the first release that supports it
+    - "ext-xdebug:3.6.0alpha1:https://github.com/xdebug/xdebug.git"
     # php86-only:end
 
 extra-env:

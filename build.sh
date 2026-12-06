@@ -41,7 +41,12 @@ fi
 # CPU features (AVX-512, SHA-NI, ...) and crashes with "Illegal instruction"
 # on older machines.
 case "${LIBC}" in
-gnu) export SPC_TARGET="${SPC_TARGET:-${arch}-linux-gnu.${GLIBC_VERSION}}" ;;
+gnu)
+	export SPC_TARGET="${SPC_TARGET:-${arch}-linux-gnu.${GLIBC_VERSION}}"
+	# PHP >= 8.6 uses epoll_pwait2() when the build headers declare it, but it only
+	# exists since glibc 2.35: tell configure (autoconf cache variable) it's missing
+	export ac_cv_have_decl_epoll_pwait2=no
+	;;
 musl) export SPC_TARGET="${SPC_TARGET:-${arch}-linux-musl}" ;;
 *)
 	echo "LIBC must be gnu or musl, got ${LIBC}." >&2
