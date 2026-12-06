@@ -52,6 +52,34 @@ composer = { version = "latest", bin = "composer" }
 
 Composer releases a single `composer.phar`, and `bin = "composer"` installs it as `composer`. Without that option, only a `composer.phar` command is installed. The phar starts with `#!/usr/bin/env php`, so it runs on whichever PHP version mise has active.
 
+### Symfony CLI
+
+The [Symfony CLI](https://github.com/symfony-cli/symfony-cli) releases Linux binaries on GitHub, so the github backend installs it too:
+
+```toml
+[tool_alias]
+symfony = "github:symfony-cli/symfony-cli"
+
+[tools]
+symfony = "latest"
+```
+
+The Symfony CLI finds PHP on `PATH`, so `symfony php` and `symfony local:server:start` use the PHP that mise has active, and the local server runs it through the bundled `php-fpm` (check with `symfony local:php:list`).
+
+### Laravel CLI
+
+The [Laravel CLI](https://laravel.com/docs/installation) (`laravel`) releases Linux binaries on GitHub, in [laravel/cli-releases](https://github.com/laravel/cli-releases), so the github backend installs it:
+
+```toml
+[tool_alias]
+laravel = "github:laravel/cli-releases"
+
+[tools]
+laravel = "latest"
+```
+
+Check it with `laravel --version`, which should print `Laravel CLI`. If something else answers, an older `laravel` command (the Composer `laravel/installer` package, or Herd) comes earlier on `PATH`; `which -a laravel` lists every one.
+
 ## Configuration
 
 The binaries have no compiled-in `php.ini` path. To add your own settings, use the standard environment variables, for example in `mise.toml`:
