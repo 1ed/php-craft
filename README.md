@@ -184,3 +184,7 @@ share/licenses/               # licenses of PHP and every bundled library
 ## Credits
 
 The craft.yml is based on [FrankenPHP's static build](https://github.com/php/frankenphp/blob/main/craft.yml). The release layout and mise setup were inspired by [nunomaduro/static-php-builds](https://github.com/nunomaduro/static-php-builds).
+
+## License
+
+The build scripts and configuration in this repository are released under the [MIT License](LICENSE). The released binaries contain PHP, its extensions and the bundled libraries, each under its own license; those licenses are included in every tarball under `share/licenses/`.
