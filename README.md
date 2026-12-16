@@ -90,7 +90,7 @@ PHPRC = "{{config_root}}/php.ini"              # a php.ini file, or a directory 
 PHP_INI_SCAN_DIR = "{{config_root}}/php.d"     # extra *.ini files
 ```
 
-`bin/php` is a small wrapper that adds the bundled `etc/php/conf.d` (CLI defaults, Xdebug, PCOV) in front of `PHP_INI_SCAN_DIR`, so your own scan directory is still read. The CLI defaults to `memory_limit=-1`.
+`bin/php` is a small wrapper that adds the bundled `etc/php/conf.d` (CLI defaults, Xdebug, PCOV) in front of `PHP_INI_SCAN_DIR`, so your own scan directory is still read. The CLI defaults to `memory_limit=-1` and `variables_order=GPCS`, the value from PHP's own `php.ini-development` and `php.ini-production`. `$_ENV` stays empty, and `getenv()` still returns every variable. This is what lets tools that restart PHP with a filtered `$_ENV`, such as Laravel's `artisan serve`, keep Xdebug and PCOV working.
 
 ### Xdebug
 

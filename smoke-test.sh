@@ -75,6 +75,24 @@ if [[ ",${shared}," == *,pcov,* ]]; then
 	ok "pcov loads"
 fi
 
+# Child processes started from PHP_BINARY (libexec/php, not the wrapper) with the
+# environment filtered through $_ENV, as Laravel's `artisan serve` does, must still
+# load the shared extensions without warnings
+if [ -n "${shared}" ]; then
+	child="$("${php}" -r '
+		$env = getenv();
+		foreach (array_keys($_ENV) as $key) {
+			if (!in_array($key, ["PATH", "PHP_INI_SCAN_DIR"], true)) unset($env[$key]);
+		}
+		$p = proc_open([PHP_BINARY, "-r", "echo implode(\",\", array_filter(explode(\",\", \$argv[1]), fn(\$e) => !extension_loaded(\$e)));", $argv[1]],
+			[1 => ["pipe", "w"], 2 => ["redirect", 1]], $pipes, null, $env);
+		echo stream_get_contents($pipes[1]);
+		exit(proc_close($p));
+	' "${shared}" 2>&1)" || fail "child PHP process failed: ${child}"
+	[ -z "${child}" ] || fail "child PHP process with a filtered environment: ${child}"
+	ok "shared extensions load in child processes (artisan serve)"
+fi
+
 has() { [ "$("${php}" -r 'echo (int) extension_loaded($argv[1]);' "$1")" = 1 ]; }
 
 if has pdo_sqlite; then
